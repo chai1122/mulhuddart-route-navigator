@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Mulhuddart Route Navigator</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #000; }
+
+  #map { width: 100%; height: 100%; position: absolute; top: 0; left: 0; z-index: 1; }
+
+  /* Top navigation panel */
+  .nav-panel {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 1000;
+    background: linear-gradient(180deg, rgba(30,41,59,0.97) 0%, rgba(30,41,59,0.92) 100%);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    padding: 12px 16px; padding-top: max(12px, env(safe-area-inset-top));
+    display: none; border-bottom: 2px solid #3b82f6;
+  }
+  .nav-panel.active { display: block; }
+  .nav-top { display: flex; align-items: center; gap: 14px; }
+  .nav-arrow { font-size: 2.2rem; min-width: 50px; text-align: center; }
+  .nav-instruction { flex: 1; }
+  .nav-action { font-size: 1.15rem; font-weight: 700; color: #fff; line-height: 1.3; }
+  .nav-detail { font-size: 0.82rem; color: #94a3b8; margin-top: 2px; }
+  .nav-distance { font-size: 1.6rem; font-weight: 800; color: #3b82f6; min-width: 80px; text-align: right; }
+  .nav-distance small { font-size: 0.7rem; font-weight: 400; color: #94a3b8; display: block; }
+  .nav-progress { height: 3px; background: #334155; margin-top: 10px; border-radius: 2px; overflow: hidden; }
+  .nav-progress-bar { height: 100%; background: #3b82f6; transition: width 0.5s; border-radius: 2px; }
+
+  /* Bottom info bar */
+  .info-bar {
+    position: absolute; bottom: 0; left: 0; right: 0; z-index: 1000;
+    background: rgba(15,23,42,0.95); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    padding: 12px 16px; padding-bottom: max(12px, env(safe-area-inset-bottom));
+    display: none; border-top: 1px solid #334155;
+  }
+  .info-bar.active { display: flex; align-items: center; gap: 16px; justify-content: space-between; }
+  .info-speed { text-align: center; min-width: 70px; }
+  .info-speed .val { font-size: 2rem; font-weight: 800; color: #fff; line-height: 1; }
+  .info-speed .unit { font-size: 0.7rem; color: #64748b; }
+  .info-step { font-size: 0.8rem; color: #94a3b8; text-align: center; flex: 1; }
+  .info-step strong { color: #e2e8f0; }
+  .info-btn { padding: 10px 20px; border-radius: 8px; border: none; font-size: 0.85rem; font-weight: 700; cursor: pointer; }
+  .info-btn-stop { background: #dc2626; color: white; }
+  .info-btn-mute { background: #334155; color: #e2e8f0; }
+
+  /* Start screen */
+  .start-screen {
+    position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 2000;
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 30px; text-align: center;
+  }
+  .start-screen.hidden { display: none; }
+  .start-title { font-size: 1.8rem; font-weight: 800; color: #fff; margin-bottom: 8px; }
+  .start-subtitle { font-size: 1rem; color: #94a3b8; margin-bottom: 6px; }
+  .start-address { font-size: 0.8rem; color: #64748b; margin-bottom: 40px; }
+  .start-btn {
+    padding: 18px 60px; border-radius: 14px; border: none; font-size: 1.2rem; font-weight: 800;
+    background: linear-gradient(135deg, #2563eb, #7c3aed); color: white; cursor: pointer;
+    box-shadow: 0 8px 30px rgba(37,99,235,0.4); transition: transform 0.2s;
+  }
+  .start-btn:active { transform: scale(0.96); }
+  .start-features { margin-top: 40px; display: flex; gap: 24px; flex-wrap: wrap; justify-content: center; }
+  .start-feature { text-align: center; }
+  .start-feature-icon { font-size: 1.6rem; margin-bottom: 4px; }
+  .start-feature-label { font-size: 0.72rem; color: #64748b; }
+  .start-error { color: #f87171; font-size: 0.85rem; margin-top: 20px; max-width: 300px; }
+
+  /* Step list (expandable) */
+  .step-list {
+    position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 3000;
+    background: rgba(15,23,42,0.98); overflow-y: auto; display: none;
+    padding: 20px 16px; padding-top: max(20px, env(safe-area-inset-top));
+  }
+  .step-list.active { display: block; }
+  .step-list-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .step-list-header h2 { font-size: 1.1rem; color: #fff; }
+  .step-list-close { padding: 8px 16px; background: #334155; color: #e2e8f0; border: none; border-radius: 6px; font-size: 0.85rem; cursor: pointer; }
+  .sl-item { display: flex; gap: 10px; padding: 10px 8px; border-bottom: 1px solid #1e293b; align-items: center; }
+  .sl-item.current { background: #1e3a5f; border-radius: 8px; border-bottom-color: transparent; }
+  .sl-num { min-width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 0.72rem; font-weight: 700; color: #fff; }
+  .sl-left .sl-num { background: #2563eb; }
+  .sl-right .sl-num { background: #dc2626; }
+  .sl-straight .sl-num { background: #16a34a; }
+  .sl-roundabout .sl-num { background: #d97706; }
+  .sl-manoeuvre .sl-num { background: #8b5cf6; }
+  .sl-info .sl-num { background: #475569; }
+  .sl-text { flex: 1; font-size: 0.85rem; color: #e2e8f0; }
+  .sl-text small { display: block; color: #64748b; font-size: 0.72rem; }
+
+  /* Recenter button */
+  .recenter-btn {
+    position: absolute; bottom: 80px; right: 16px; z-index: 1000;
+    width: 48px; height: 48px; border-radius: 50%; border: none;
+    background: #1e293b; color: #3b82f6; font-size: 1.4rem;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.4); cursor: pointer;
+    display: none; align-items: center; justify-content: center;
+  }
+  .recenter-btn.active { display: flex; }
+
+  .steps-btn {
+    position: absolute; bottom: 80px; left: 16px; z-index: 1000;
+    width: 48px; height: 48px; border-radius: 50%; border: none;
+    background: #1e293b; color: #e2e8f0; font-size: 1.2rem;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.4); cursor: pointer;
+    display: none; align-items: center; justify-content: center;
+  }
+  .steps-btn.active { display: flex; }
+
+  /* Proximity alert flash */
+  @keyframes flash { 0%,100% { opacity: 0; } 50% { opacity: 1; } }
+  .turn-alert {
+    position: absolute; top: 0; left: 0; right: 0; bottom: 0; z-index: 999;
+    pointer-events: none; background: rgba(59,130,246,0.12);
+    animation: flash 0.8s ease-in-out; display: none;
+  }
+  .turn-alert.active { display: block; }
+
+  .leaflet-control-zoom { display: none; }
+</style>
+</head>
+<body>
+
+<!-- Start Screen -->
+<div class="start-screen" id="startScreen">
+  <div class="start-title">Mulhuddart Route 1</div>
+  <div class="start-subtitle">RSA Driving Test Navigator</div>
+  <div class="start-address">M3 Services, Old Navan Rd, Damastown, D15 XHP3</div>
+  <button class="start-btn" id="startBtn" onclick="startNavigation()">Start Navigation</button>
+  <div class="start-features">
+    <div class="start-feature"><div class="start-feature-icon">&#x1F4CD;</div><div class="start-feature-label">Live GPS</div></div>
+    <div class="start-feature"><div class="start-feature-icon">&#x1F50A;</div><div class="start-feature-label">Voice Alerts</div></div>
+    <div class="start-feature"><div class="start-feature-icon">&#x1F697;</div><div class="start-feature-label">Auto-Advance</div></div>
+    <div class="start-feature"><div class="start-feature-icon">&#x1F4F1;</div><div class="start-feature-label">48 Steps</div></div>
+  </div>
+  <div class="start-error" id="startError"></div>
+</div>
+
+<!-- Map -->
+<div id="map"></div>
+
+<!-- Turn alert flash -->
+<div class="turn-alert" id="turnAlert"></div>
+
+<!-- Nav Panel -->
+<div class="nav-panel" id="navPanel">
+  <div class="nav-top">
+    <div class="nav-arrow" id="navArrow">&#x2B05;</div>
+    <div class="nav-instruction">
+      <div class="nav-action" id="navAction">Turn LEFT</div>
+      <div class="nav-detail" id="navDetail">onto Old Navan Road</div>
+    </div>
+    <div class="nav-distance" id="navDistance">--<small>m</small></div>
+  </div>
+  <div class="nav-progress"><div class="nav-progress-bar" id="navProgress" style="width:0%"></div></div>
+</div>
+
+<!-- Bottom Info Bar -->
+<div class="info-bar" id="infoBar">
+  <div class="info-speed">
+    <div class="val" id="speedVal">0</div>
+    <div class="unit">km/h</div>
+  </div>
+  <div class="info-step" id="infoStep">Step <strong>1</strong> / 48</div>
+  <button class="info-btn info-btn-mute" id="muteBtn" onclick="toggleMute()">&#x1F50A;</button>
+  <button class="info-btn info-btn-stop" onclick="stopNavigation()">End</button>
+</div>
+
+<!-- Recenter Button -->
+<button class="recenter-btn" id="recenterBtn" onclick="recenter()">&#x1F3AF;</button>
+
+<!-- Steps List Button -->
+<button class="steps-btn" id="stepsBtn" onclick="toggleStepList()">&#x2630;</button>
+
+<!-- Step List Overlay -->
+<div class="step-list" id="stepList">
+  <div class="step-list-header">
+    <h2>All Steps - Route 1</h2>
+    <button class="step-list-close" onclick="toggleStepList()">Close</button>
+  </div>
+  <div id="stepListContent"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ========== ROUTE DATA ==========
+const STEPS = [
+  { n:1, dir:"info", action:"Exit Test Centre", detail:"Pull out onto service road", lat:53.406483, lng:-6.410654 },
+  { n:2, dir:"info", action:"STOP at stop sign", detail:"100% full stop. Check mirrors, signal.", lat:53.406389, lng:-6.410821 },
+  { n:3, dir:"left", action:"Turn LEFT onto Old Navan Road", detail:"Head south-east on Old Navan Road.", lat:53.40711, lng:-6.41056 },
+  { n:4, dir:"info", action:"Drive to T-Junction", detail:"Position car to the LEFT.", lat:53.405175, lng:-6.405657 },
+  { n:5, dir:"info", action:"STOP at T-Junction", detail:"100% full stop at the line.", lat:53.404033, lng:-6.401263 },
+  { n:6, dir:"left", action:"Turn LEFT at T-Junction", detail:"Check right for traffic.", lat:53.403647, lng:-6.400353 },
+  { n:7, dir:"left", action:"Go LEFT at junction", detail:"Follow road towards N3.", lat:53.402817, lng:-6.398132 },
+  { n:8, dir:"right", action:"Merge RIGHT onto N3", detail:"Signal right, merge onto Blanchardstown Bypass.", lat:53.397067, lng:-6.392364 },
+  { n:9, dir:"straight", action:"Speed up to 100 km/h", detail:"Build speed in left lane. Direction: Cavan/Clonee.", lat:53.400408, lng:-6.397596 },
+  { n:10, dir:"straight", action:"Continue on N3 westbound", detail:"Stay in left lane on Blanchardstown Bypass.", lat:53.405779, lng:-6.412425 },
+  { n:11, dir:"left", action:"EXIT LEFT - R156 Dunboyne/Clonee", detail:"Signal left. Take exit slip road.", lat:53.407986, lng:-6.425168 },
+  { n:12, dir:"info", action:"Slip road 60 km/h", detail:"Reduce speed on exit.", lat:53.408321, lng:-6.428167 },
+  { n:13, dir:"left", action:"T-Junction - Turn LEFT", detail:"Turn left after slip road.", lat:53.409258, lng:-6.42756 },
+  { n:14, dir:"info", action:"Ramps ahead - 3rd gear", detail:"Series of speed ramps.", lat:53.409412, lng:-6.427181 },
+  { n:15, dir:"right", action:"Turn RIGHT at junction", detail:"Wait at centre. Complete turn even if light turns red.", lat:53.409103, lng:-6.409882 },
+  { n:16, dir:"roundabout", action:"Roundabout - 2nd Exit (Straight)", detail:"Damastown Road roundabout.", lat:53.408909, lng:-6.409771 },
+  { n:17, dir:"right", action:"Turn RIGHT into estate", detail:"Enter residential area.", lat:53.410875, lng:-6.419313 },
+  { n:18, dir:"info", action:"Ramps - use 2nd gear", detail:"Slow for speed ramps.", lat:53.411092, lng:-6.420449 },
+  { n:19, dir:"manoeuvre", action:"Reverse Around Corner", detail:"Max 10 km/h. Full observation.", lat:53.412077, lng:-6.424838 },
+  { n:20, dir:"manoeuvre", action:"3-Point Turn", detail:"Check mirrors + blind spots.", lat:53.41197, lng:-6.424367 },
+  { n:21, dir:"manoeuvre", action:"Hill Start", detail:"Handbrake, biting point, release.", lat:53.411721, lng:-6.42327 },
+  { n:22, dir:"right", action:"Exit estate - T-Junction RIGHT", detail:"Leave estate, turn right.", lat:53.411453, lng:-6.422071 },
+  { n:23, dir:"info", action:"50 km/h speed limit", detail:"Watch for speed signs.", lat:53.410951, lng:-6.426363 },
+  { n:24, dir:"roundabout", action:"Roundabout - 4th Exit (RIGHT)", detail:"Signal right, stay in right lane.", lat:53.412035, lng:-6.425125 },
+  { n:25, dir:"straight", action:"60 km/h - Straight after signal", detail:"Through traffic lights.", lat:53.41335, lng:-6.443326 },
+  { n:26, dir:"roundabout", action:"Roundabout - 3rd Exit", detail:"Check speed approaching.", lat:53.413606, lng:-6.443431 },
+  { n:27, dir:"info", action:"Speed check area", detail:"Maintain appropriate speed.", lat:53.414585, lng:-6.416849 },
+  { n:28, dir:"roundabout", action:"Roundabout - 1st Exit (LEFT)", detail:"Signal left on approach.", lat:53.415231, lng:-6.438603 },
+  { n:29, dir:"left", action:"Junction LEFT", detail:"Turn left.", lat:53.415491, lng:-6.438509 },
+  { n:30, dir:"left", action:"Junction - Immediate LEFT", detail:"Quick succession of turns.", lat:53.415574, lng:-6.440944 },
+  { n:31, dir:"right", action:"Immediate RIGHT", detail:"", lat:53.415228, lng:-6.439127 },
+  { n:32, dir:"left", action:"Pull over LEFT", detail:"Safe, legal, convenient position.", lat:53.415438, lng:-6.419047 },
+  { n:33, dir:"manoeuvre", action:"Reverse Around Corner", detail:"Always 10 km/h and below.", lat:53.415429, lng:-6.419639 },
+  { n:34, dir:"manoeuvre", action:"3-Point Turn", detail:"Check before each movement.", lat:53.415397, lng:-6.418728 },
+  { n:35, dir:"manoeuvre", action:"Hill Start", detail:"Handbrake if on incline.", lat:53.415259, lng:-6.418083 },
+  { n:36, dir:"right", action:"Junction RIGHT (no signs!)", detail:"No sign or markings - caution!", lat:53.415001, lng:-6.41692 },
+  { n:37, dir:"left", action:"Next Junction LEFT", detail:"", lat:53.414022, lng:-6.416969 },
+  { n:38, dir:"right", action:"Next Junction RIGHT", detail:"", lat:53.413534, lng:-6.416697 },
+  { n:39, dir:"right", action:"Next RIGHT (YIELD)", detail:"Give way to traffic.", lat:53.413141, lng:-6.416901 },
+  { n:40, dir:"left", action:"Turn LEFT (YIELD)", detail:"Give way.", lat:53.412922, lng:-6.417281 },
+  { n:41, dir:"info", action:"Move to LEFT lane", detail:"Check mirrors and signal.", lat:53.41213, lng:-6.41876 },
+  { n:42, dir:"right", action:"Turn RIGHT", detail:"From left lane, signal right.", lat:53.412315, lng:-6.419531 },
+  { n:43, dir:"roundabout", action:"Roundabout - 2nd Exit", detail:"Straight through.", lat:53.411626, lng:-6.420067 },
+  { n:44, dir:"roundabout", action:"Roundabout - 2nd Exit", detail:"Straight through.", lat:53.411172, lng:-6.42031 },
+  { n:45, dir:"info", action:"Ramps - 3rd gear", detail:"Speed ramps section.", lat:53.407343, lng:-6.410983 },
+  { n:46, dir:"roundabout", action:"Roundabout - 1st Exit (LEFT)", detail:"Signal left on approach.", lat:53.40711, lng:-6.41056 },
+  { n:47, dir:"right", action:"Traffic Light - Turn RIGHT", detail:"Wait for green. Back towards centre.", lat:53.406405, lng:-6.411373 },
+  { n:48, dir:"info", action:"FINISH - Test Centre", detail:"Pull in safely. Handbrake. END.", lat:53.406483, lng:-6.410654 },
+];
+
+const ARROWS = { left:"\u2B05\uFE0F", right:"\u27A1\uFE0F", straight:"\u2B06\uFE0F", roundabout:"\uD83D\uDD04", manoeuvre:"\u2699\uFE0F", info:"\u2139\uFE0F" };
+const DIR_COLORS = { left:'#2563eb', right:'#dc2626', straight:'#16a34a', roundabout:'#d97706', manoeuvre:'#8b5cf6', info:'#475569' };
+const ADVANCE_DIST = 35;     // meters to auto-advance
+const ALERT_DIST_FAR = 150;  // "in X meters" first alert
+const ALERT_DIST_NEAR = 50;  // "now" alert
+
+// ========== STATE ==========
+let currentStep = 0;
+let isNavigating = false;
+let isMuted = false;
+let isFollowing = true;
+let watchId = null;
+let wakeLock = null;
+let lastAlertStep = -1;
+let lastNearAlertStep = -1;
+let map, userMarker, accuracyCircle, routeLine;
+let stepMarkers = [];
+
+// ========== MAP SETUP ==========
+map = L.map('map', { zoomControl: false, attributionControl: false, rotate: true }).setView([53.407, -6.415], 15);
+
+const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 });
+const mapLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 });
+satLayer.addTo(map);
+
+const routeCoords = STEPS.map(s => [s.lat, s.lng]);
+routeLine = L.polyline(routeCoords, { color: '#3b82f6', weight: 5, opacity: 0.7 }).addTo(map);
+
+STEPS.forEach((s, i) => {
+  const color = (i === 0 || i === STEPS.length - 1) ? '#22c55e' : (DIR_COLORS[s.dir] || '#475569');
+  const icon = L.divIcon({
+    className: '',
+    html: `<div style="background:${color};color:#fff;width:22px;height:22px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,0.5)">${s.n}</div>`,
+    iconSize: [22, 22], iconAnchor: [11, 11]
+  });
+  const m = L.marker([s.lat, s.lng], { icon, interactive: false }).addTo(map);
+  stepMarkers.push(m);
+});
+
+map.fitBounds(L.latLngBounds(routeCoords).pad(0.08));
+
+// Build step list
+const slContent = document.getElementById('stepListContent');
+STEPS.forEach((s, i) => {
+  const d = document.createElement('div');
+  d.className = `sl-item sl-${s.dir}`;
+  d.id = `sl-${i}`;
+  d.innerHTML = `<div class="sl-num">${s.n}</div><div class="sl-text">${s.action}<small>${s.detail}</small></div>`;
+  d.onclick = () => { currentStep = i; updateNavUI(); toggleStepList(); };
+  slContent.appendChild(d);
+});
+
+// ========== GPS / NAVIGATION ==========
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180) * Math.cos(lat2*Math.PI/180) * Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function bearing(lat1, lon1, lat2, lon2) {
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const y = Math.sin(dLon) * Math.cos(lat2 * Math.PI / 180);
+  const x = Math.cos(lat1*Math.PI/180)*Math.sin(lat2*Math.PI/180) - Math.sin(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.cos(dLon);
+  return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+}
+
+function speak(text) {
+  if (isMuted || !window.speechSynthesis) return;
+  window.speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 1.0; u.pitch = 1.0; u.volume = 1.0; u.lang = 'en-IE';
+  window.speechSynthesis.speak(u);
+}
+
+function formatDist(m) {
+  if (m < 1000) return Math.round(m) + ' m';
+  return (m / 1000).toFixed(1) + ' km';
+}
+
+function updateNavUI() {
+  const step = STEPS[currentStep];
+  document.getElementById('navArrow').textContent = ARROWS[step.dir] || '';
+  document.getElementById('navAction').textContent = step.action;
+  document.getElementById('navDetail').textContent = step.detail;
+  document.getElementById('infoStep').innerHTML = `Step <strong>${step.n}</strong> / ${STEPS.length}`;
+  document.getElementById('navProgress').style.width = ((currentStep / (STEPS.length - 1)) * 100) + '%';
+
+  document.querySelectorAll('.sl-item').forEach((el, i) => {
+    el.classList.toggle('current', i === currentStep);
+  });
+}
+
+function onPosition(pos) {
+  const lat = pos.coords.latitude;
+  const lng = pos.coords.longitude;
+  const acc = pos.coords.accuracy;
+  const spd = pos.coords.speed;
+  const hdg = pos.coords.heading;
+
+  // Update speed display
+  const speedKmh = (spd && spd > 0) ? Math.round(spd * 3.6) : 0;
+  document.getElementById('speedVal').textContent = speedKmh;
+
+  // Update or create user marker
+  if (!userMarker) {
+    const pulseIcon = L.divIcon({
+      className: '',
+      html: `<div style="position:relative;width:28px;height:28px">
+        <div style="position:absolute;top:0;left:0;width:28px;height:28px;border-radius:50%;background:rgba(59,130,246,0.25);animation:pulse 2s infinite"></div>
+        <div style="position:absolute;top:6px;left:6px;width:16px;height:16px;border-radius:50%;background:#3b82f6;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,0.4)"></div>
+      </div>
+      <style>@keyframes pulse{0%{transform:scale(1);opacity:1}100%{transform:scale(2.5);opacity:0}}</style>`,
+      iconSize: [28, 28], iconAnchor: [14, 14]
+    });
+    userMarker = L.marker([lat, lng], { icon: pulseIcon, zIndexOffset: 1000 }).addTo(map);
+    accuracyCircle = L.circle([lat, lng], { radius: acc, color: '#3b82f6', fillColor: '#3b82f6', fillOpacity: 0.08, weight: 1 }).addTo(map);
+  } else {
+    userMarker.setLatLng([lat, lng]);
+    accuracyCircle.setLatLng([lat, lng]);
+    accuracyCircle.setRadius(Math.min(acc, 100));
+  }
+
+  // Follow user
+  if (isFollowing) {
+    map.setView([lat, lng], Math.max(map.getZoom(), 16), { animate: true, duration: 0.5 });
+  }
+
+  // Distance to current step
+  const step = STEPS[currentStep];
+  const dist = haversine(lat, lng, step.lat, step.lng);
+  document.getElementById('navDistance').innerHTML = formatDist(dist) + '<small>to next</small>';
+
+  // Voice alerts
+  if (dist < ALERT_DIST_FAR && dist > ADVANCE_DIST && lastAlertStep !== currentStep) {
+    lastAlertStep = currentStep;
+    const dirText = step.dir === 'roundabout' ? 'at the roundabout' : '';
+    speak(`In ${Math.round(dist)} meters, ${step.action} ${dirText}`);
+  }
+  if (dist < ALERT_DIST_NEAR && lastNearAlertStep !== currentStep) {
+    lastNearAlertStep = currentStep;
+    speak(`Now: ${step.action}`);
+    flashAlert();
+  }
+
+  // Auto-advance
+  if (dist < ADVANCE_DIST && currentStep < STEPS.length - 1) {
+    currentStep++;
+    updateNavUI();
+    if (currentStep === STEPS.length - 1) {
+      speak("You have arrived at the test centre. End of route.");
+    }
+  }
+}
+
+function onPositionError(err) {
+  console.error('GPS Error:', err.message);
+  if (err.code === 1) {
+    document.getElementById('startError').textContent = 'Location permission denied. Please allow location access and try again.';
+  }
+}
+
+function flashAlert() {
+  const el = document.getElementById('turnAlert');
+  el.classList.remove('active');
+  void el.offsetWidth;
+  el.classList.add('active');
+  setTimeout(() => el.classList.remove('active'), 800);
+}
+
+// ========== CONTROLS ==========
+async function startNavigation() {
+  if (!navigator.geolocation) {
+    document.getElementById('startError').textContent = 'Geolocation is not supported by this browser.';
+    return;
+  }
+
+  document.getElementById('startBtn').textContent = 'Acquiring GPS...';
+
+  try {
+    await new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 10000 });
+    });
+  } catch (e) {
+    document.getElementById('startError').textContent = 'Could not get GPS location. Please allow location access.';
+    document.getElementById('startBtn').textContent = 'Start Navigation';
+    return;
+  }
+
+  isNavigating = true;
+  currentStep = 0;
+
+  document.getElementById('startScreen').classList.add('hidden');
+  document.getElementById('navPanel').classList.add('active');
+  document.getElementById('infoBar').classList.add('active');
+  document.getElementById('recenterBtn').classList.add('active');
+  document.getElementById('stepsBtn').classList.add('active');
+
+  updateNavUI();
+
+  watchId = navigator.geolocation.watchPosition(onPosition, onPositionError, {
+    enableHighAccuracy: true,
+    maximumAge: 1000,
+    timeout: 10000
+  });
+
+  // Keep screen awake
+  try {
+    if ('wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+    }
+  } catch (e) { /* ignore */ }
+
+  // Detect user panning away
+  map.on('movestart', () => { if (isNavigating) isFollowing = false; });
+
+  speak("Navigation started. Follow the route.");
+}
+
+function stopNavigation() {
+  isNavigating = false;
+  if (watchId) navigator.geolocation.clearWatch(watchId);
+  if (wakeLock) { wakeLock.release(); wakeLock = null; }
+
+  document.getElementById('navPanel').classList.remove('active');
+  document.getElementById('infoBar').classList.remove('active');
+  document.getElementById('recenterBtn').classList.remove('active');
+  document.getElementById('stepsBtn').classList.remove('active');
+  document.getElementById('startScreen').classList.remove('hidden');
+  document.getElementById('startBtn').textContent = 'Start Navigation';
+}
+
+function recenter() {
+  isFollowing = true;
+  if (userMarker) {
+    map.setView(userMarker.getLatLng(), 17, { animate: true });
+  }
+}
+
+function toggleMute() {
+  isMuted = !isMuted;
+  document.getElementById('muteBtn').textContent = isMuted ? '\uD83D\uDD07' : '\uD83D\uDD0A';
+  if (isMuted) window.speechSynthesis.cancel();
+}
+
+function toggleStepList() {
+  document.getElementById('stepList').classList.toggle('active');
+}
+
+// Handle page visibility for wake lock
+document.addEventListener('visibilitychange', async () => {
+  if (wakeLock && document.visibilityState === 'visible') {
+    try { wakeLock = await navigator.wakeLock.request('screen'); } catch(e) {}
+  }
+});
+</script>
+</body>
+</html>
