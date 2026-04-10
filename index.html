@@ -399,10 +399,7 @@ function onPosition(pos) {
 }
 
 function onPositionError(err) {
-  console.error('GPS Error:', err.message);
-  if (err.code === 1) {
-    document.getElementById('startError').textContent = 'Location permission denied. Please allow location access and try again.';
-  }
+  console.error('GPS Error:', err.code, err.message);
 }
 
 function flashAlert() {
@@ -415,20 +412,35 @@ function flashAlert() {
 
 // ========== CONTROLS ==========
 async function startNavigation() {
+  const errEl = document.getElementById('startError');
+  const btnEl = document.getElementById('startBtn');
+  errEl.textContent = '';
+
   if (!navigator.geolocation) {
-    document.getElementById('startError').textContent = 'Geolocation is not supported by this browser.';
+    errEl.textContent = 'Geolocation is not supported by this browser. Please use Safari or Chrome.';
     return;
   }
 
-  document.getElementById('startBtn').textContent = 'Acquiring GPS...';
+  btnEl.textContent = 'Acquiring GPS...';
 
   try {
     await new Promise((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 10000 });
+      navigator.geolocation.getCurrentPosition(resolve, reject, { enableHighAccuracy: true, timeout: 15000 });
     });
   } catch (e) {
-    document.getElementById('startError').textContent = 'Could not get GPS location. Please allow location access.';
-    document.getElementById('startBtn').textContent = 'Start Navigation';
+    let msg = '';
+    if (e.code === 1) {
+      msg = 'Location permission denied.\n\niPhone fix:\n1. Open Settings > Privacy & Security > Location Services\n2. Make sure Location Services is ON\n3. Scroll to Safari > set to "While Using"\n4. Come back here and tap Start again';
+    } else if (e.code === 2) {
+      msg = 'GPS position unavailable. Make sure you are outdoors or near a window. Try again in a moment.';
+    } else if (e.code === 3) {
+      msg = 'GPS timed out. Make sure Location Services are ON in Settings, then try again.';
+    } else {
+      msg = 'GPS error: ' + (e.message || 'Unknown error') + ' (code: ' + (e.code || '?') + ')';
+    }
+    errEl.textContent = msg;
+    errEl.style.whiteSpace = 'pre-line';
+    btnEl.textContent = 'Try Again';
     return;
   }
 
